@@ -8,7 +8,7 @@ reference/
 # Keep the final result tables; skip the large intermediate FASTQs
 output/*
 !output/results/
-tests/sim/
+tests/
 
 # Jupyter
 .ipynb_checkpoints/
