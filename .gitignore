@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+
+# Large / regenerable files (the notebook downloads or creates these)
+Miniforge3-*.sh
+data/
+reference/
+output/
+tests/sim/
+
+# Jupyter
+.ipynb_checkpoints/

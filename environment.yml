@@ -1,0 +1,33 @@
+# Conda environment for the DADA2 ITS fungal-ID module.
+#
+# Create it once with:
+#   conda env create -f environment.yml        (or: mamba env create -f environment.yml)
+# Then register the R kernel and launch Jupyter:
+#   conda activate dada2-its
+#   jupyter lab
+#
+# Everything (R, Bioconductor packages, cutadapt, Jupyter, the R kernel) comes
+# from conda, so students don't need a separate R install or admin rights.
+name: dada2-its
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # R and the Jupyter R kernel
+  - r-base >=4.3
+  - r-irkernel
+  - jupyterlab
+
+  # Core sequence-processing packages (Bioconductor)
+  - bioconductor-dada2
+  - bioconductor-shortread
+  - bioconductor-biostrings
+
+  # Primer removal (external command-line tool, called from R)
+  - cutadapt
+
+  # Data wrangling + plotting used by the teaching visuals
+  - r-ggplot2
+  - r-dplyr
+  - r-tidyr
+  - r-scales
