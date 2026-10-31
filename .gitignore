@@ -5,7 +5,9 @@
 Miniforge3-*.sh
 data/
 reference/
-output/
+# Keep the final result tables; skip the large intermediate FASTQs
+output/*
+!output/results/
 tests/sim/
 
 # Jupyter
