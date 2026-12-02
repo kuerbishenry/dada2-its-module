@@ -23,6 +23,10 @@ dependencies:
   - bioconductor-shortread
   - bioconductor-biostrings
 
+  # Phylogenetic tree + alpha diversity (Faith's PD)
+  - bioconductor-decipher
+  - r-ape
+
   # Primer removal (external command-line tool, called from R)
   - cutadapt
 

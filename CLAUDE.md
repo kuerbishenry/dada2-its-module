@@ -8,7 +8,8 @@ students running it on their own laptops. Goal of every section: explain how
 the data is transformed at that step and *why* the step is needed.
 
 ## Files
-- `dada2_its_fungal_id.ipynb`: the module. Edit it directly (NotebookEdit).
+- `dada2_its_fungal_id.ipynb`: the module (explanations, settings, function calls, plots). Edit it directly (NotebookEdit).
+- `tool_library.R`: every function the notebook calls. Loaded in the first code cell with `source("tool_library.R")`. Must be in the same folder as the notebook.
 - `environment.yml`: conda env `dada2-its` (R, dada2, ShortRead, Biostrings,
   cutadapt, jupyterlab, r-irkernel, ggplot2/dplyr/tidyr/scales).
 - `tests/simulate_test_data.R`: makes a small fake dataset + UNITE-format
@@ -16,8 +17,10 @@ the data is transformed at that step and *why* the step is needed.
 - `README.md`: student-facing setup instructions.
 
 ## Notebook conventions
-- Each step = markdown explanation, then a cell defining a function, then a
-  cell calling it, then a visual. Keep that rhythm.
+- Each step = markdown explanation, then a cell calling a function from
+  `tool_library.R`, then a visual. Function definitions (including plot
+  functions and constants they need) live in `tool_library.R`, in notebook
+  order; the notebook itself contains no `function` definitions.
 - User-editable settings live in the `config` list. The Part 1 cell (tagged
   `config`) creates it with only run-wide settings (data source, out_dir,
   multithread, seed). Step-specific settings are added (`config$x <- ...`)
@@ -39,7 +42,8 @@ conda activate dada2-its
 Rscript tests/simulate_test_data.R tests/sim
 ```
 Then run a copy of the notebook with these overrides inserted after the
-Part 1 config cell: `config$use_demo_data <- FALSE; config$raw_dir <- "tests/sim/raw"`,
+Part 1 config cell: `config$use_demo_data <- FALSE; config$raw_dir <- "tests/sim/raw"; config$sample_sheet <- NA; config$sample_names <- "all"`,
+this one after the Part 2.1 `settings` cell: `config$fwd_pattern <- "_1\\.fastq\\.gz$"; config$rev_pattern <- "_2\\.fastq\\.gz$"`,
 and this one after the Part 10 `settings` cell (the one setting `unite_fasta`):
 `config$unite_fasta <- "tests/sim/reference/unite_test.fasta"`.
 Execute headlessly with

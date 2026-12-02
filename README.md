@@ -9,6 +9,7 @@ does to the data and why.
 | File | What it is |
 |---|---|
 | `dada2_its_fungal_id.ipynb` | The module notebook (R kernel) |
+| `tool_library.R` | Helper functions the notebook calls (keep next to the notebook; no need to edit) |
 | `environment.yml` | Conda recipe that installs R, DADA2, cutadapt, Jupyter and the R kernel |
 | `README.md` | This file: setup instructions |
 
@@ -72,11 +73,20 @@ default. To use your own reads, change these settings. Each one is in a
 small settings cell (lines starting with `config$`) right before the step
 that uses it:
 
-- Part 1 configuration: `use_demo_data = FALSE`, and `raw_dir` set to the
-  folder with your FASTQ files
-- Section 1.1: `fwd_pattern` / `rev_pattern`, how your forward and reverse
-  files end (for example `"_R1_001.fastq.gz$"` and `"_R2_001.fastq.gz$"`)
-- Section 3.2: `primer_fwd` / `primer_rev`, the primers used for your amplicons
+- Part 1 configuration:
+  - `use_demo_data = FALSE`
+  - `raw_dir`: the folder that contains one sub-folder per sample
+    (e.g. `01.RawData/S_10/`, `01.RawData/S_101/`, ...)
+  - `sample_sheet`: the `SampleSeq_info.xls` file listing each sample's
+    barcodes and primers, or `NA` if you don't have one
+  - `sample_names`: the sample folders to run, e.g. `c("S_10", "S_101")`,
+    or `"all"`
+- Section 2.1: `fwd_pattern` / `rev_pattern`, how your forward and reverse
+  files end (default `"\\.raw_1\\.fastq\\.gz$"` / `"\\.raw_2\\.fastq\\.gz$"`;
+  Illumina files often end in `"_R1_001.fastq.gz$"` / `"_R2_001.fastq.gz$"`)
+- Section 3.2: each sample's primers are looked up in the sample sheet;
+  `primer_fwd` / `primer_rev` are fallback primers for samples not in it
 
 Your files must be **demultiplexed** (one forward and one reverse file per
-sample), with barcodes already removed.
+sample). Barcodes in front of the primers are fine: cutadapt removes them
+together with the primers.
