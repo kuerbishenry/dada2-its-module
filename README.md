@@ -68,8 +68,9 @@ set `unite_fasta` in the Part 10 settings cell to the `.fasta` file's path.
 
 ## Running with your own data
 
-The notebook runs on a small demo dataset (a fungal mock community) by
-default. To use your own reads, change these settings. Each one is in a
+The notebook can run on a small demo dataset (a fungal mock community, with
+`use_demo_data = TRUE`) or on your own reads. To use your own reads, change
+these settings. Each one is in a
 small settings cell (lines starting with `config$`) right before the step
 that uses it:
 
@@ -85,7 +86,8 @@ that uses it:
   files end (default `"\\.raw_1\\.fastq\\.gz$"` / `"\\.raw_2\\.fastq\\.gz$"`;
   Illumina files often end in `"_R1_001.fastq.gz$"` / `"_R2_001.fastq.gz$"`)
 - Section 3.2: each sample's primers are looked up in the sample sheet;
-  `primer_fwd` / `primer_rev` are fallback primers for samples not in it
+  for samples not in it, enter the primers in `primer_fwd` / `primer_rev`
+  (the demo data's primers are filled in automatically)
 
 Your files must be **demultiplexed** (one forward and one reverse file per
 sample). Barcodes in front of the primers are fine: cutadapt removes them

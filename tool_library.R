@@ -10,7 +10,7 @@
 # model, denoising, merging, chimeras, taxonomy.
 
 check_environment <- function(
-    pkgs = c("dada2", "ShortRead", "Biostrings", "DECIPHER", "ape",
+    pkgs = c("dada2", "ShortRead", "Biostrings",
              "ggplot2", "dplyr", "tidyr", "scales"),
     cutadapt = Sys.which("cutadapt")) {
   installed <- vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)
@@ -45,8 +45,8 @@ check_environment <- function(
 
 install_missing_packages <- function() {
   if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
-  bioc <- c("dada2", "ShortRead", "Biostrings", "DECIPHER")
-  cran <- c("ape", "ggplot2", "dplyr", "tidyr", "scales")
+  bioc <- c("dada2", "ShortRead", "Biostrings")
+  cran <- c("ggplot2", "dplyr", "tidyr", "scales")
   for (p in cran) if (!requireNamespace(p, quietly = TRUE)) install.packages(p)
   for (p in bioc) if (!requireNamespace(p, quietly = TRUE)) BiocManager::install(p, ask = FALSE, update = FALSE)
 }
@@ -312,6 +312,14 @@ assign_primers <- function(samples, default_fwd, default_rev) {
     samples$primer_rev <- NA_character_
   }
   from_sheet <- !is.na(samples$primer_fwd) & !is.na(samples$primer_rev)
+
+  # Stop early with a clear message if a sample would end up without primers
+  if (any(!from_sheet) && !(nzchar(default_fwd) && nzchar(default_rev))) {
+    stop("No primers found for: ", paste(samples$sample[!from_sheet], collapse = ", "),
+         "\nEnter the primer sequences used for your samples in the settings cell above: ",
+         "config$primer_fwd (forward) and config$primer_rev (reverse), then run it and this cell again.")
+  }
+
   samples$primer_fwd[!from_sheet] <- toupper(default_fwd)
   samples$primer_rev[!from_sheet] <- toupper(default_rev)
   samples$primer_source <- ifelse(from_sheet, "sample sheet", "default (config)")
@@ -378,7 +386,58 @@ show_trimmed_reads <- function(raw_file, cut_file, n = 3, n_scan = 5000) {
 
 
 plot_quality <- function(files, n = 2) {
-  dada2::plotQualityProfile(head(files, n))
+  # DADA2 labels the x axis "Cycle" (sequencing cycle); "Read position" is clearer
+  dada2::plotQualityProfile(head(files, n)) +
+    labs(x = "Read position (bp)")
+}
+
+# Number of reads in a FASTQ file, and the median quality score over all their bases
+read_stats <- function(fastq_file, chunk_size = 1e5) {
+  stream <- ShortRead::FastqStreamer(fastq_file, n = chunk_size)
+  on.exit(close(stream))
+
+  # Count how often each quality character occurs, one chunk of reads at a time,
+  # so that big files don't fill up the computer's memory
+  n_reads <- 0
+  counts <- numeric(256)
+  while (length(reads <- ShortRead::yield(stream)) > 0) {
+    n_reads <- n_reads + length(reads)
+    quality_strings <- Biostrings::quality(Biostrings::quality(reads))
+    counts <- counts + Biostrings::alphabetFrequency(quality_strings, collapse = TRUE)
+  }
+  if (sum(counts) == 0) return(c(n_reads = n_reads, median_q = NA))  # the file has no bases
+
+  # The median is the score at which half of all bases have been counted
+  scores <- 0:255 - 33  # Illumina encodes Q as the character with code Q + 33
+  median_q <- scores[which(cumsum(counts) >= sum(counts) / 2)[1]]
+  c(n_reads = n_reads, median_q = median_q)
+}
+
+# Read depth and median quality of each sample's trimmed reads, flagging samples where
+# the forward or reverse median is below min_median_q. Flagged samples are only
+# reported, not removed.
+summarise_quality <- function(samples, min_median_q = 10) {
+  # One column per sample, with rows "n_reads" and "median_q"
+  fwd_stats <- sapply(samples$fwd_cut, read_stats)
+  rev_stats <- sapply(samples$rev_cut, read_stats)
+  median_q_fwd <- fwd_stats["median_q", ]
+  median_q_rev <- rev_stats["median_q", ]
+  is_low <- is.na(median_q_fwd) | is.na(median_q_rev) |
+    median_q_fwd < min_median_q | median_q_rev < min_median_q
+
+  if (any(is_low)) {
+    cat("WARNING: median quality below Q", min_median_q, " in: ",
+        paste(samples$sample[is_low], collapse = ", "), "\n", sep = "")
+  } else {
+    cat("All samples have a median quality of at least Q", min_median_q, ".\n", sep = "")
+  }
+
+  data.frame(sample       = samples$sample,
+             read_depth   = fwd_stats["n_reads", ],  # read pairs: the reverse file has the same number
+             median_q_fwd = median_q_fwd,
+             median_q_rev = median_q_rev,
+             flag         = ifelse(is_low, "LOW", "ok"),
+             row.names    = NULL)
 }
 
 
@@ -425,6 +484,26 @@ filter_reads <- function(samples, out_dir, max_ee = c(2, 2), trunc_q = 2,
             ". These samples are dropped from the rest of the pipeline.")
   }
   samples[!empty, ]
+}
+
+# Percent of reads each sample kept in filter_reads(), flagging samples that kept
+# less than min_pct_kept. Flagged samples are only reported, not removed.
+summarise_filtering <- function(samples, min_pct_kept = 50) {
+  pct_kept <- 100 * samples$reads_filtered / samples$reads_cut
+  is_low   <- pct_kept < min_pct_kept
+
+  if (any(is_low)) {
+    cat("WARNING: less than ", min_pct_kept, "% of reads kept in: ",
+        paste(samples$sample[is_low], collapse = ", "), "\n", sep = "")
+  } else {
+    cat("All samples kept at least ", min_pct_kept, "% of their reads.\n", sep = "")
+  }
+
+  data.frame(sample         = samples$sample,
+             reads_cut      = samples$reads_cut,
+             reads_filtered = samples$reads_filtered,
+             pct_kept       = round(pct_kept, 1),
+             flag           = ifelse(is_low, "LOW", "ok"))
 }
 
 
@@ -594,12 +673,20 @@ merge_read_pairs <- function(dada_fwd, derep_fwd, dada_rev, derep_rev,
 
 plot_merge_overlaps <- function(mergers) {
   df <- bind_rows(lapply(names(mergers), function(s) mutate(mergers[[s]], sample = s)))
+
+  # abundance = number of read pairs behind each row, so sum it rather than counting rows
+  n_pairs    <- sum(df$abundance)
+  n_rejected <- sum(df$abundance[!df$accept])
+  rejected_text <- sprintf("Rejected: %s of %s read pairs (%.1f%%), all samples combined",
+                           format(n_rejected, big.mark = ","), format(n_pairs, big.mark = ","),
+                           100 * n_rejected / n_pairs)
+
   ggplot(df, aes(nmatch + nmismatch, weight = abundance, fill = accept)) +
     geom_histogram(binwidth = 5, colour = "white") +
     scale_fill_manual(values = c(`TRUE` = "#81B29A", `FALSE` = "#E07A5F"),
                       labels = c(`TRUE` = "Merged", `FALSE` = "Rejected")) +
     labs(title = "Overlap length between forward and reverse reads",
-         subtitle = "Weighted by reads. Short ITS amplicons give long overlaps.",
+         subtitle = paste0(rejected_text, "\nWeighted by reads. Short ITS amplicons give long overlaps."),
          x = "Overlap length (bp)", y = "Reads", fill = NULL)
 }
 
@@ -655,6 +742,70 @@ plot_read_tracking <- function(track) {
     geom_line() + geom_point() +
     scale_y_continuous(limits = c(0, 100)) +
     labs(title = "Reads remaining after each step", x = NULL, y = "% of raw reads", colour = "Sample")
+}
+
+# One row per sample: what was done to it and what was measured at every step.
+# `all_samples` is the samples table from before quality filtering, so samples that
+# lost all their reads (and were dropped) still get a row.
+# `settings` is a named list of the settings used; each one becomes a column.
+build_master_table <- function(all_samples, quality_summary, filter_summary,
+                               derep_fwd, derep_rev, dada_fwd, dada_rev,
+                               seqtab, seqtab_nochim, track, settings = list()) {
+  primers <- all_samples %>%
+    select(sample, primer_fwd, primer_rev, primer_source, reads_raw, reads_no_N = reads_filtN)
+
+  quality <- quality_summary %>%
+    select(sample, read_depth, median_q_fwd, median_q_rev, quality_flag = flag)
+
+  filtering <- filter_summary %>%
+    select(sample, reads_cut, reads_filtered, pct_kept_filter = pct_kept, filter_flag = flag)
+
+  denoising_fwd <- summarise_denoising(derep_fwd, dada_fwd) %>%
+    rename(uniques_fwd = uniques, asvs_fwd = asvs)
+  denoising_rev <- summarise_denoising(derep_rev, dada_rev) %>%
+    rename(uniques_rev = uniques, asvs_rev = asvs)
+
+  reads_after <- track %>%
+    select(sample, reads_denoised_fwd = denoisedF, reads_denoised_rev = denoisedR,
+           reads_merged = merged, reads_final = nonchim)
+
+  # Number of different ASVs found in each sample, before and after chimera removal
+  asv_counts <- data.frame(sample = rownames(seqtab), asvs_merged = rowSums(seqtab > 0))
+  final_asv_counts <- data.frame(sample = rownames(seqtab_nochim),
+                                 asvs_final = rowSums(seqtab_nochim > 0))
+
+  # left_join keeps every sample in `primers`; a dropped sample gets NA for later steps
+  master <- primers %>%
+    left_join(quality, by = "sample") %>%
+    left_join(filtering, by = "sample") %>%
+    left_join(denoising_fwd, by = "sample") %>%
+    left_join(denoising_rev, by = "sample") %>%
+    left_join(reads_after, by = "sample") %>%
+    left_join(asv_counts, by = "sample") %>%
+    left_join(final_asv_counts, by = "sample")
+
+  # Dropped samples really do have zero reads, so show 0 instead of NA
+  dropped <- !master$sample %in% filter_summary$sample
+  master$reads_cut[dropped] <- master$read_depth[dropped]
+  master$reads_filtered[dropped] <- 0
+  master$pct_kept_filter[dropped] <- 0
+  master$reads_final[dropped] <- 0
+
+  master <- master %>%
+    mutate(pct_chimeric   = ifelse(reads_merged > 0,
+                                   round(100 * (reads_merged - reads_final) / reads_merged, 1), NA),
+           pct_kept_total = round(100 * reads_final / reads_raw, 1),
+           status = case_when(
+             dropped                                      ~ "dropped: no reads passed filtering",
+             quality_flag == "LOW" & filter_flag == "LOW" ~ "check: low quality, few reads kept",
+             quality_flag == "LOW"                        ~ "check: low quality",
+             filter_flag == "LOW"                         ~ "check: few reads kept",
+             TRUE                                         ~ "ok")) %>%
+    relocate(status, .after = sample)
+
+  # The settings are the same for every sample, so each value is repeated down its column
+  for (name in names(settings)) master[[paste0("set_", name)]] <- rep(settings[[name]], nrow(master))
+  master
 }
 
 
