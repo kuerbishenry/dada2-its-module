@@ -6,7 +6,7 @@ does to the data and why.
 
 ## What's in this folder
 
-|---|---|
+
 | `dada2_its_fungal_id.ipynb` | The module notebook (R kernel) |
 | `tool_library.R` | Helper functions the notebook calls (keep next to the notebook; no need to edit) |
 | `environment.yml` | Conda recipe that installs R, DADA2, cutadapt, Jupyter and the R kernel |
